@@ -232,3 +232,72 @@ export interface AppSettings {
   typerTapEnabled: boolean;
   onboardingCompleted: boolean;
 }
+
+export interface GhostStatus {
+  platform: string;
+  reflectiveLoader: boolean;
+  processHollowing: boolean;
+  kernelDriver: boolean;
+  polymorphicEngine: boolean;
+  vaultBackend: string;
+  summary: string;
+}
+
+export interface GhostMutateResult {
+  blobB64: string;
+  blobLen: number;
+  plainLen: number;
+  stubLen: number;
+  seed: string;
+  encryptionSeed: string;
+  registers: string[];
+}
+
+export interface GhostMapPlan {
+  isPe32Plus: boolean;
+  imageBase: string;
+  imageSize: number;
+  entryRva: number;
+  sectionCount: number;
+  relocationCount: number;
+  importLibraryCount: number;
+  importSymbolCount: number;
+}
+
+export interface GhostLoadedModule {
+  base: string;
+  entry: string;
+  size: number;
+}
+
+export interface GhostVaultStoreResult {
+  location: string;
+  blobLen: number;
+}
+
+export interface GhostPayload {
+  blobB64: string;
+  blobLen: number;
+}
+
+export interface GhostHostProcess {
+  pid: number;
+  name: string;
+}
+
+export interface GhostHollowReport {
+  pid: number;
+  tid: number;
+  target: string;
+  base: string;
+  entry: string;
+  imageSize: number;
+}
+
+export interface GhostDriverStatus {
+  supported: boolean;
+  installed: boolean;
+  running: boolean;
+  devicePresent: boolean;
+  detail: string;
+}

@@ -1,0 +1,6 @@
+{
+  "vaultKey": "Software\\GhostCluely\\Vault",
+  "defaultHost": "explorer.exe",
+  "junkDensity": 2,
+  "excludeFromCapture": true
+}

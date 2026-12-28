@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import {
     BookOpen,
     Check,
@@ -35,6 +36,15 @@
     AppSettings,
     AppUpdateState,
     CandidateProfile,
+    GhostDriverStatus,
+    GhostHollowReport,
+    GhostHostProcess,
+    GhostLoadedModule,
+    GhostMapPlan,
+    GhostMutateResult,
+    GhostPayload,
+    GhostStatus,
+    GhostVaultStoreResult,
     GitHubRepoStats,
     LlmProviderId,
     LogEntry,
@@ -282,6 +292,224 @@
     lastSettingsJson = JSON.stringify(next);
     onSave(clonePlain(next));
   }
+
+  let ghostStatus = $state<GhostStatus | null>(null);
+  let ghostLoaded = $state(false);
+  let ghostHosts = $state<GhostHostProcess[]>([]);
+  let ghostTarget = $state('explorer.exe');
+  let ghostFileB64 = $state<string | null>(null);
+  let ghostFileName = $state('');
+  let ghostBlobB64 = $state<string | null>(null);
+  let ghostBlobInfo = $state('');
+  let ghostVaultName = $state('payload');
+  let ghostBusy = $state<string | null>(null);
+  let ghostError = $state<string | null>(null);
+  let ghostOutput = $state<string | null>(null);
+  let ghostDriver = $state<GhostDriverStatus | null>(null);
+  let ghostDriverPath = $state('');
+  let ghostHidePid = $state('');
+  const ghostButtonClass =
+    'inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-medium text-slate-200 transition-colors hover:bg-white/10 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40';
+  const ghostHostNames = $derived(
+    [...new Set(ghostHosts.map((host) => host.name))].length > 0
+      ? [...new Set(ghostHosts.map((host) => host.name))]
+      : ['explorer.exe', 'svchost.exe', 'taskhostw.exe']
+  );
+
+  function ghostMessage(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
+  }
+
+  async function refreshGhostHosts() {
+    try {
+      ghostHosts = await invoke<GhostHostProcess[]>('ghost_list_host_processes');
+      if (ghostHosts.length > 0 && !ghostHosts.some((host) => host.name.toLowerCase() === ghostTarget.toLowerCase())) {
+        ghostTarget = ghostHosts[0].name;
+      }
+    } catch (err) {
+      ghostError = ghostMessage(err);
+    }
+  }
+
+  async function refreshGhostStatus() {
+    ghostError = null;
+    try {
+      ghostStatus = await invoke<GhostStatus>('ghost_status');
+      if (ghostStatus.kernelDriver) {
+        ghostDriver = await invoke<GhostDriverStatus>('ghost_kernel_status');
+      }
+      if (ghostStatus.processHollowing) {
+        await refreshGhostHosts();
+      }
+    } catch (err) {
+      ghostError = ghostMessage(err);
+    }
+  }
+
+  async function runGhost(label: string, action: () => Promise<string>) {
+    ghostBusy = label;
+    ghostError = null;
+    ghostOutput = null;
+    try {
+      ghostOutput = await action();
+    } catch (err) {
+      ghostError = ghostMessage(err);
+    } finally {
+      ghostBusy = null;
+    }
+  }
+
+  async function onGhostPayloadFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    ghostFileB64 = btoa(binary);
+    ghostFileName = `${file.name} · ${bytes.length} bytes`;
+    ghostBlobB64 = null;
+    ghostBlobInfo = '';
+    ghostOutput = null;
+    ghostError = null;
+  }
+
+  function downloadGhostBlob() {
+    if (!ghostBlobB64) return;
+    const binary = atob(ghostBlobB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([Uint8Array.from(bytes).buffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'ghost-payload.bin';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function ghostMutate() {
+    if (!ghostFileB64) {
+      ghostError = 'Choose a payload file first';
+      return;
+    }
+    void runGhost('polymorph', async () => {
+      const result = await invoke<GhostMutateResult>('ghost_mutate_x64', {
+        payloadB64: ghostFileB64,
+        seed: null,
+        junkDensity: 2,
+      });
+      ghostBlobB64 = result.blobB64;
+      ghostBlobInfo = `stub ${result.stubLen} B + payload ${result.plainLen} B = ${result.blobLen} B · seed ${result.seed} · regs ${result.registers.join(', ')} · key ${result.encryptionSeed}`;
+      return `Polymorphic blob generated (${result.blobLen} bytes)`;
+    });
+  }
+
+  function ghostPlanMap() {
+    if (!ghostFileB64) {
+      ghostError = 'Choose a PE file first';
+      return;
+    }
+    void runGhost('map-plan', async () => {
+      const plan = await invoke<GhostMapPlan>('ghost_plan_map', { peB64: ghostFileB64 });
+      return `PE${plan.isPe32Plus ? '32+' : '32'} base ${plan.imageBase} · image 0x${plan.imageSize.toString(16)} · entry RVA 0x${plan.entryRva.toString(16)} · ${plan.sectionCount} sections · ${plan.relocationCount} relocs · ${plan.importLibraryCount} libs / ${plan.importSymbolCount} imports`;
+    });
+  }
+
+  function ghostVaultStore() {
+    const payload = ghostBlobB64 ?? ghostFileB64;
+    if (!payload) {
+      ghostError = 'Choose or mutate a payload first';
+      return;
+    }
+    void runGhost('vault-store', async () => {
+      const result = await invoke<GhostVaultStoreResult>('ghost_vault_store', {
+        name: ghostVaultName,
+        blobB64: payload,
+      });
+      return `Stored ${result.blobLen} bytes at ${result.location}`;
+    });
+  }
+
+  function ghostVaultLoad() {
+    void runGhost('vault-load', async () => {
+      const payload = await invoke<GhostPayload>('ghost_vault_load', { name: ghostVaultName });
+      ghostBlobB64 = payload.blobB64;
+      ghostBlobInfo = `loaded from vault · ${payload.blobLen} bytes`;
+      return `Loaded ${payload.blobLen} bytes from vault`;
+    });
+  }
+
+  function ghostVaultDelete() {
+    void runGhost('vault-delete', async () => {
+      await invoke('ghost_vault_delete', { name: ghostVaultName });
+      return `Removed vault entry ${ghostVaultName}`;
+    });
+  }
+
+  function ghostReflectiveLoad() {
+    if (!ghostFileB64) {
+      ghostError = 'Choose a PE file first';
+      return;
+    }
+    void runGhost('reflective-load', async () => {
+      const module = await invoke<GhostLoadedModule>('ghost_reflective_load', { peB64: ghostFileB64 });
+      return `Manual-mapped at base ${module.base} (entry ${module.entry}, size 0x${module.size.toString(16)})`;
+    });
+  }
+
+  function ghostUnloadModules() {
+    void runGhost('unload', async () => {
+      await invoke('ghost_unload_modules');
+      return 'All reflectively loaded modules detached and released';
+    });
+  }
+
+  function ghostHollow() {
+    const payload = ghostFileB64 ?? ghostBlobB64;
+    if (!payload) {
+      ghostError = 'Choose a PE file first';
+      return;
+    }
+    void runGhost('hollow', async () => {
+      const report = await invoke<GhostHollowReport>('ghost_hollow_process', {
+        payloadB64: payload,
+        targetProcess: ghostTarget || null,
+      });
+      return `Hollowed ${report.target} · PID ${report.pid} · TID ${report.tid} · base ${report.base} · entry ${report.entry} · image 0x${report.imageSize.toString(16)}`;
+    });
+  }
+
+  function ghostKernelOp(label: string, command: string, args?: Record<string, unknown>) {
+    void runGhost(label, async () => {
+      const status = await invoke<GhostDriverStatus>(command, args);
+      ghostDriver = status;
+      return status.detail;
+    });
+  }
+
+  function ghostDkomHide() {
+    const pid = Number.parseInt(ghostHidePid, 10);
+    if (!Number.isFinite(pid) || pid <= 0) {
+      ghostError = 'Enter a valid PID';
+      return;
+    }
+    void runGhost('dkom-hide', async () => {
+      await invoke('ghost_kernel_hide_process', { pid });
+      return `PID ${pid} unlinked from ActiveProcessLinks`;
+    });
+  }
+
+  $effect(() => {
+    if (activeTab === 'stealth' && !ghostLoaded) {
+      ghostLoaded = true;
+      void refreshGhostStatus();
+    }
+  });
 </script>
 
 <svelte:window
@@ -1430,6 +1658,259 @@
                 </div>
               {/each}
             </div>
+          </div>
+
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                  <ShieldCheck class="w-3.5 h-3.5" />
+                  Ghost OS · Undetectable Stack
+                </div>
+                <div class="text-[10px] text-slate-400">
+                  Native logic · reflective loader · process hollowing · polymorphic engine · DKOM driver
+                </div>
+              </div>
+              <button type="button" onclick={refreshGhostStatus} class={ghostButtonClass} title="Refresh Ghost capabilities">
+                <RefreshCw class="w-3 h-3" />
+                Refresh
+              </button>
+            </div>
+
+            {#if ghostStatus}
+              <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Platform: <span class="text-slate-100">{ghostStatus.platform}</span>
+                </div>
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Vault: <span class="text-slate-100">{ghostStatus.vaultBackend}</span>
+                </div>
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Reflective loader:
+                  <span class={ghostStatus.reflectiveLoader ? 'text-emerald-200' : 'text-slate-400'}>
+                    {ghostStatus.reflectiveLoader ? 'ready' : 'Windows only'}
+                  </span>
+                </div>
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Process hollowing:
+                  <span class={ghostStatus.processHollowing ? 'text-emerald-200' : 'text-slate-400'}>
+                    {ghostStatus.processHollowing ? 'ready' : 'Windows only'}
+                  </span>
+                </div>
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Kernel DKOM:
+                  <span class={ghostStatus.kernelDriver ? 'text-emerald-200' : 'text-slate-400'}>
+                    {ghostStatus.kernelDriver ? 'ready' : 'Windows only'}
+                  </span>
+                </div>
+                <div class="rounded-lg bg-white/5 px-2 py-1">
+                  Polymorphic x64:
+                  <span class={ghostStatus.polymorphicEngine ? 'text-emerald-200' : 'text-slate-400'}>
+                    {ghostStatus.polymorphicEngine ? 'ready' : 'unavailable'}
+                  </span>
+                </div>
+              </div>
+              <p class="text-[10px] text-slate-400 leading-relaxed">{ghostStatus.summary}</p>
+            {:else}
+              <p class="text-[10px] text-slate-400">Loading Ghost capabilities…</p>
+            {/if}
+
+            <div class="rounded-lg border border-white/10 bg-black/20 p-2.5 space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                Phase 1–2 &amp; 5 · Payload, PE Map, Polymorph
+              </div>
+              <label class="block text-[10px] text-slate-400">
+                Payload / PE file (raw x64 code for Mutate; PE for map / load / hollow)
+                <input
+                  type="file"
+                  onchange={onGhostPayloadFile}
+                  class="mt-1 block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-md file:border-0 file:bg-emerald-500/20 file:px-2 file:py-1 file:text-[10px] file:text-emerald-200 cursor-pointer"
+                />
+              </label>
+              {#if ghostFileName}
+                <div class="text-[10px] text-slate-400">{ghostFileName}</div>
+              {/if}
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick={ghostMutate} disabled={ghostBusy !== null} class={ghostButtonClass}>
+                  Mutate x64 payload
+                </button>
+                <button type="button" onclick={ghostPlanMap} disabled={ghostBusy !== null} class={ghostButtonClass}>
+                  Plan PE map
+                </button>
+                {#if ghostBlobB64}
+                  <button type="button" onclick={downloadGhostBlob} class={ghostButtonClass}>
+                    <Download class="w-3 h-3" />
+                    Download blob
+                  </button>
+                {/if}
+              </div>
+              {#if ghostBlobInfo}
+                <div class="text-[10px] text-emerald-200/90 break-all">{ghostBlobInfo}</div>
+              {/if}
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  value={ghostVaultName}
+                  oninput={(e) => (ghostVaultName = e.currentTarget.value)}
+                  placeholder="vault name"
+                  class="w-32 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-100 outline-none focus:border-emerald-400/40"
+                />
+                <button type="button" onclick={ghostVaultStore} disabled={ghostBusy !== null} class={ghostButtonClass}>
+                  Store in vault
+                </button>
+                <button type="button" onclick={ghostVaultLoad} disabled={ghostBusy !== null} class={ghostButtonClass}>
+                  Load
+                </button>
+                <button type="button" onclick={ghostVaultDelete} disabled={ghostBusy !== null} class={ghostButtonClass}>
+                  Delete
+                </button>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-white/10 bg-black/20 p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                  Phase 2–3 · Reflective Loader &amp; Hollowing
+                </div>
+                {#if ghostStatus?.processHollowing}
+                  <button type="button" onclick={refreshGhostHosts} class={ghostButtonClass} title="Refresh host processes">
+                    Hosts
+                  </button>
+                {/if}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <label class="text-[10px] text-slate-400">
+                  Host
+                  <select
+                    value={ghostTarget}
+                    onchange={(e) => (ghostTarget = e.currentTarget.value)}
+                    class="ml-1 rounded-lg border border-white/10 bg-[#11151c] px-2 py-1 text-[10px] text-slate-100 outline-none focus:border-emerald-400/40"
+                  >
+                    {#each ghostHostNames as hostName (hostName)}
+                      <option value={hostName}>{hostName}</option>
+                    {/each}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onclick={ghostHollow}
+                  disabled={ghostBusy !== null || !ghostStatus?.processHollowing}
+                  class={ghostButtonClass}
+                >
+                  Hollow host
+                </button>
+                <button
+                  type="button"
+                  onclick={ghostReflectiveLoad}
+                  disabled={ghostBusy !== null || !ghostStatus?.reflectiveLoader}
+                  class={ghostButtonClass}
+                >
+                  Reflective load PE
+                </button>
+                <button
+                  type="button"
+                  onclick={ghostUnloadModules}
+                  disabled={ghostBusy !== null || !ghostStatus?.reflectiveLoader}
+                  class={ghostButtonClass}
+                >
+                  Unload
+                </button>
+              </div>
+              {#if ghostHosts.length > 0}
+                <div class="text-[10px] text-slate-400">
+                  Running hosts: {ghostHosts.map((host) => `${host.name} (${host.pid})`).join(', ')}
+                </div>
+              {:else if ghostStatus && !ghostStatus.processHollowing}
+                <div class="text-[10px] text-slate-400">Hollowing and reflective loading require Windows.</div>
+              {/if}
+            </div>
+
+            <div class="rounded-lg border border-white/10 bg-black/20 p-2.5 space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                Phase 4 · Kernel Ghost (DKOM Driver)
+              </div>
+              {#if ghostDriver}
+                <div class="text-[10px] text-slate-400">
+                  status: {ghostDriver.supported
+                    ? ghostDriver.running
+                      ? 'running'
+                      : ghostDriver.installed
+                        ? 'installed / stopped'
+                        : 'not installed'
+                    : 'Windows only'} · device {ghostDriver.devicePresent ? 'open' : 'closed'}
+                </div>
+                <div class="text-[10px] text-slate-500 break-all">{ghostDriver.detail}</div>
+              {/if}
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  value={ghostDriverPath}
+                  oninput={(e) => (ghostDriverPath = e.currentTarget.value)}
+                  placeholder="C:\path\to\GhostCluely.sys"
+                  class="min-w-56 flex-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-100 outline-none focus:border-emerald-400/40"
+                />
+                <button
+                  type="button"
+                  onclick={() => ghostKernelOp('driver-install', 'ghost_kernel_install', { driverPath: ghostDriverPath })}
+                  disabled={ghostBusy !== null || !ghostStatus?.kernelDriver}
+                  class={ghostButtonClass}
+                >
+                  Install
+                </button>
+                <button
+                  type="button"
+                  onclick={() => ghostKernelOp('driver-start', 'ghost_kernel_start')}
+                  disabled={ghostBusy !== null || !ghostStatus?.kernelDriver}
+                  class={ghostButtonClass}
+                >
+                  Start
+                </button>
+                <button
+                  type="button"
+                  onclick={() => ghostKernelOp('driver-stop', 'ghost_kernel_stop')}
+                  disabled={ghostBusy !== null || !ghostStatus?.kernelDriver}
+                  class={ghostButtonClass}
+                >
+                  Stop
+                </button>
+                <button
+                  type="button"
+                  onclick={() => ghostKernelOp('driver-uninstall', 'ghost_kernel_uninstall')}
+                  disabled={ghostBusy !== null || !ghostStatus?.kernelDriver}
+                  class={ghostButtonClass}
+                >
+                  Uninstall
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  value={ghostHidePid}
+                  oninput={(e) => (ghostHidePid = e.currentTarget.value)}
+                  placeholder="PID to unlink"
+                  class="w-28 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-100 outline-none focus:border-emerald-400/40"
+                />
+                <button
+                  type="button"
+                  onclick={ghostDkomHide}
+                  disabled={ghostBusy !== null || !ghostStatus?.kernelDriver}
+                  class={ghostButtonClass}
+                >
+                  Hide PID (DKOM)
+                </button>
+                <span class="text-[10px] text-slate-500">Requires administrator + WDK-signed GhostCluely.sys</span>
+              </div>
+            </div>
+
+            {#if ghostBusy}
+              <div class="text-[10px] text-emerald-200/80">Working: {ghostBusy}…</div>
+            {/if}
+            {#if ghostError}
+              <div class="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[10px] text-rose-200 break-words">{ghostError}</div>
+            {/if}
+            {#if ghostOutput}
+              <div class="rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[10px] text-emerald-200 break-words">{ghostOutput}</div>
+            {/if}
           </div>
         </div>
       {:else if activeTab === 'logs'}

@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod config;
+pub mod ghost;
 pub mod logger;
 pub mod pipeline;
 pub mod platform;
@@ -2001,7 +2002,23 @@ pub fn run() {
             get_update_state,
             check_for_update,
             install_app_update,
-            cancel_app_update
+            cancel_app_update,
+            ghost::commands::ghost_status,
+            ghost::commands::ghost_mutate_x64,
+            ghost::commands::ghost_plan_map,
+            ghost::commands::ghost_reflective_load,
+            ghost::commands::ghost_unload_modules,
+            ghost::commands::ghost_vault_store,
+            ghost::commands::ghost_vault_load,
+            ghost::commands::ghost_vault_delete,
+            ghost::commands::ghost_list_host_processes,
+            ghost::commands::ghost_hollow_process,
+            ghost::commands::ghost_kernel_status,
+            ghost::commands::ghost_kernel_install,
+            ghost::commands::ghost_kernel_start,
+            ghost::commands::ghost_kernel_stop,
+            ghost::commands::ghost_kernel_uninstall,
+            ghost::commands::ghost_kernel_hide_process
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenCluely")
