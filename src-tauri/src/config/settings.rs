@@ -90,6 +90,9 @@ pub struct AppSettings {
     pub ocr_prefer_text_fast_path: bool,
     pub live_watch_enabled: bool,
     pub live_watch_interval_ms: u32,
+    /// Snap and Auto-Watch read the Parsec client window instead of the monitor under the cursor.
+    #[serde(default)]
+    pub parsec_input: bool,
     pub stealth: StealthConfig,
     pub window_gap_px: u32,
     pub routes: Vec<ProviderRoute>,
@@ -130,6 +133,7 @@ impl Default for AppSettings {
             ocr_prefer_text_fast_path: true,
             live_watch_enabled: false,
             live_watch_interval_ms: 2500,
+            parsec_input: false,
             stealth: StealthConfig::default(),
             window_gap_px: 10,
             routes: vec![
@@ -517,6 +521,19 @@ mod tests {
 
         let parsed: AppSettings = serde_json::from_value(value).expect("deserialize old settings");
         assert!(parsed.live_captions);
+    }
+
+    #[test]
+    fn settings_saved_before_parsec_input_keep_it_off() {
+        let mut value = serde_json::to_value(AppSettings {
+            parsec_input: true,
+            ..Default::default()
+        })
+        .expect("serialize settings");
+        value.as_object_mut().unwrap().remove("parsecInput");
+
+        let parsed: AppSettings = serde_json::from_value(value).expect("deserialize old settings");
+        assert!(!parsed.parsec_input);
     }
 
     #[test]

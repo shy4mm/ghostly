@@ -119,11 +119,25 @@ Or download the `.dmg` for [Apple Silicon / Intel](https://github.com/TechyCSR/O
 
 ---
 
+## Using OpenCluely with Parsec (Remote PC)
+
+OpenCluely can take its screen and audio input from a Parsec session when the app or meeting you want help with runs on another PC.
+
+1. **Remote PC:** start the Parsec host and share the desktop with audio. To hear the room on the remote PC, enable microphone passthrough in Parsec's host settings.
+2. **Local PC:** connect with the Parsec client and leave its window open (on any monitor). A minimized window cannot be captured.
+3. **OpenCluely:** open **Settings -> Audio & Whisper**, turn on **Parsec Remote Input**, and keep **Sound Input Source** on **Both**.
+4. **Screen input:** **Snap** (`Ctrl+Shift+S`) and **Auto-Watch** now capture only the Parsec client's video area instead of the monitor under your cursor, so the remote screen is what gets solved. **Snip** (`Ctrl+Shift+A`) still grabs the region you drag on your local screen.
+5. **Audio input:** your local microphone is labelled **You**, while the remote audio Parsec plays through your speakers is captured by speaker loopback as the other speaker. Keep Parsec's output on your default playback device. **Microphone Only** hears just you.
+
+If the Parsec client is closed or minimized, Snap/Auto-Watch reports `Parsec client window not found`; turn **Parsec Remote Input** off to capture local screens again.
+
+---
+
 ## Keyboard Shortcuts
 
 | Action | Shortcut | Description |
 | :--- | :--- | :--- |
-| **Snap Screen** | `Ctrl + Shift + S` | Capture the whole monitor under your cursor and solve |
+| **Snap Screen** | `Ctrl + Shift + S` | Capture the whole monitor under your cursor (or the Parsec window when Parsec Remote Input is on) and solve |
 | **Snip Area** | `Ctrl + Shift + A` | Drag across any region on your cursor's monitor to solve |
 | **Toggle Voice** | `Alt + R` *(Win)* / `Ctrl + Option + R` *(Mac)* | Start / stop dual mic + speaker transcription (drains trailing speech) |
 | **Open / Focus Chat** | `Ctrl + Shift + C` | Open the Answer & Code Sidebar window and focus follow-up input |

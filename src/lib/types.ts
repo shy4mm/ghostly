@@ -223,6 +223,7 @@ export interface AppSettings {
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;
   liveWatchIntervalMs: number;
+  parsecInput: boolean;
   stealth: StealthConfig;
   windowGapPx: number;
   routes: ProviderRoute[];

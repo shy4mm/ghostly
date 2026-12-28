@@ -957,6 +957,8 @@ async fn capture_and_solve(
     if !skip_if_unchanged {
         let initial_preview = if rect.is_some() {
             "Capturing selected region and analyzing..."
+        } else if settings.parsec_input {
+            "Capturing Parsec window and analyzing..."
         } else {
             "Capturing screen and analyzing..."
         };

@@ -596,8 +596,13 @@ impl PipelineRuntime {
     ) -> Result<(CaptureSummary, String, Option<Vec<u8>>), String> {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            let frame = PlatformScreenGrabber::with_scale_and_origin(scale_factor, origin_override)
-                .capture_screen(rect)?;
+            let grabber =
+                PlatformScreenGrabber::with_scale_and_origin(scale_factor, origin_override);
+            let frame = if rect.is_none() && settings.parsec_input {
+                grabber.capture_parsec_window()?
+            } else {
+                grabber.capture_screen(rect)?
+            };
             let hash = frame_fingerprint(&frame.rgba);
 
             if skip_if_unchanged

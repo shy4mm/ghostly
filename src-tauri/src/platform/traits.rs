@@ -79,6 +79,11 @@ pub struct CapturedFrame {
 pub trait ScreenGrabber: Send + Sync {
     /// Captures `rect`, or the whole monitor under the mouse pointer when `rect` is `None`.
     fn capture_screen(&self, rect: Option<CaptureRect>) -> Result<CapturedFrame, String>;
+
+    /// Captures the content of the visible Parsec client window (remote desktop input).
+    fn capture_parsec_window(&self) -> Result<CapturedFrame, String> {
+        Err("Parsec window input is not supported on this platform".to_string())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

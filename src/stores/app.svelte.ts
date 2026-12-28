@@ -48,6 +48,7 @@ export const defaultSettings: AppSettings = {
   ocrPreferTextFastPath: true,
   liveWatchEnabled: false,
   liveWatchIntervalMs: 2500,
+  parsecInput: false,
   stealth: {
     excludeFromCapture: true,
     nonActivating: true,

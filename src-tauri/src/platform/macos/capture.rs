@@ -8,7 +8,7 @@ use crate::platform::macos::permissions::{
 use crate::platform::macos::stealth::cursor_position_macos;
 use crate::platform::traits::{CaptureRect, CapturedFrame, ScreenGrabber};
 use image::imageops;
-use xcap::Monitor;
+use xcap::{Monitor, Window};
 
 #[derive(Default)]
 pub struct MacosScreenGrabber {
@@ -157,6 +157,48 @@ impl ScreenGrabber for MacosScreenGrabber {
             height: final_img.height(),
             scale_factor: effective_scale,
             rgba: final_img.into_raw(),
+        })
+    }
+
+    fn capture_parsec_window(&self) -> Result<CapturedFrame, String> {
+        if !has_screen_recording_access() {
+            let _ = request_screen_recording_access();
+            return Err(
+                "macOS Screen Recording permission required. Enable OpenCluely in System Settings > Privacy & Security > Screen & System Audio Recording, then try again."
+                    .to_string(),
+            );
+        }
+
+        let windows =
+            Window::all().map_err(|e| format!("failed enumerating macOS windows: {e}"))?;
+        let parsec_window = windows
+            .into_iter()
+            .filter(|w| !w.is_minimized().unwrap_or(false))
+            .filter(|w| {
+                w.app_name()
+                    .map(|name| name.to_ascii_lowercase().contains("parsec"))
+                    .unwrap_or(false)
+            })
+            .filter(|w| w.width().unwrap_or(0) >= 160 && w.height().unwrap_or(0) >= 120)
+            .max_by_key(|w| u64::from(w.width().unwrap_or(0)) * u64::from(w.height().unwrap_or(0)))
+            .ok_or_else(|| {
+                "Parsec client window not found. Open a Parsec session or turn off Parsec input in Settings."
+                    .to_string()
+            })?;
+
+        let image = parsec_window
+            .capture_image()
+            .map_err(|e| format!("Parsec window capture failed: {e}"))?;
+        let (width, height) = image.dimensions();
+        if width == 0 || height == 0 {
+            return Err("Parsec window capture returned an empty image".to_string());
+        }
+
+        Ok(CapturedFrame {
+            width,
+            height,
+            scale_factor: self.scale_factor,
+            rgba: image.into_raw(),
         })
     }
 }
